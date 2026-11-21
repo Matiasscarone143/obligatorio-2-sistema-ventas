@@ -186,3 +186,65 @@ register_user() {
     printf '\nUsuario registrado correctamente.\n'
     return 0
 }
+
+# Require at least one non-whitespace character.
+auth_validate_not_empty() {
+    if [[ ! "$1" =~ [^[:space:]] ]]; then
+        printf 'Este campo es obligatorio.\n' >&2
+        return 1
+    fi
+
+    return 0
+}
+
+# Print the stored password hash of a user, or nothing if the user is unknown.
+auth_find_hash() {
+    local username="$1"
+    local template query
+
+    if ! template="$(cat "$AUTH_DIR/database/users_select.sql")"; then
+        printf 'Error: no se pudo cargar la consulta de usuarios.\n' >&2
+        return 1
+    fi
+
+    if ! printf -v query "$template" "$(auth_sql_text "$username")"; then
+        printf 'Error: no se pudo preparar la consulta de usuarios.\n' >&2
+        return 1
+    fi
+
+    auth_query "$query"
+}
+
+# Authenticate a user and store the username in CURRENT_USER.
+login() {
+    local username password
+    local stored_hash computed_hash
+
+    auth_initialize || return 1
+
+    printf '\nINICIO DE SESIÓN\n'
+    printf '%s\n' '----------------'
+
+    auth_read_input "Usuario: " username auth_validate_not_empty || return 1
+    auth_read_input "Contraseña: " password auth_validate_not_empty secret || return 1
+
+    if ! stored_hash="$(auth_find_hash "$username")"; then
+        printf 'Error: no se pudo consultar el usuario.\n' >&2
+        return 1
+    fi
+
+    # Hash even when the user does not exist, so both failures behave alike.
+    if ! computed_hash="$(auth_hash_password "$password" "$stored_hash")"; then
+        printf 'Error: no se pudo verificar la contraseña.\n' >&2
+        return 1
+    fi
+
+    if [[ -z "$stored_hash" || "$computed_hash" != "$stored_hash" ]]; then
+        printf 'Usuario o contraseña incorrectos.\n' >&2
+        return 1
+    fi
+
+    CURRENT_USER="$username"
+    printf '\nSesión iniciada. Bienvenido, %s.\n' "$CURRENT_USER"
+    return 0
+}
