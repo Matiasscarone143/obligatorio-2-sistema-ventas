@@ -31,6 +31,11 @@ auth_initialize() {
         return 1
     fi
 
+    if ! command -v openssl > /dev/null 2>&1; then
+        printf 'Error: OpenSSL no está disponible.\n' >&2
+        return 1
+    fi
+
     if [[ ! -r "$schema_file" ]]; then
         printf 'Error: no se pudo acceder al esquema de usuarios.\n' >&2
         return 1
@@ -48,5 +53,136 @@ auth_initialize() {
         return 1
     fi
 
+    return 0
+}
+
+# Validate a username: 3 to 20 letters, digits or underscores.
+auth_validate_username() {
+    if [[ ! "$1" =~ ^[A-Za-z0-9_]{3,20}$ ]]; then
+        printf 'Usuario inválido. Use de 3 a 20 letras, números o guiones bajos.\n' >&2
+        return 1
+    fi
+
+    return 0
+}
+
+# Validate a password: 6 to 64 characters, no whitespace.
+auth_validate_password() {
+    if [[ ! "$1" =~ ^[^[:space:]]{6,64}$ ]]; then
+        printf 'Contraseña inválida. Use de 6 a 64 caracteres, sin espacios.\n' >&2
+        return 1
+    fi
+
+    return 0
+}
+
+# Read validated input and assign it to the caller's destination variable.
+# The optional fourth argument "secret" hides the typed characters.
+auth_read_input() {
+    local _input_prompt="$1"
+    local _input_destination="$2"
+    local _input_validator="$3"
+    local _input_mode="${4:-}"
+    local _input_value
+    local -a _input_flags=(-r)
+
+    if [[ "$_input_mode" == "secret" ]]; then
+        _input_flags+=(-s)
+    fi
+
+    while true; do
+        if ! read "${_input_flags[@]}" -p "$_input_prompt" _input_value; then
+            printf '\nOperación cancelada.\n' >&2
+            return 1
+        fi
+
+        if [[ "$_input_mode" == "secret" ]]; then
+            printf '\n'
+        fi
+
+        if "$_input_validator" "$_input_value"; then
+            printf -v "$_input_destination" '%s' "$_input_value"
+            return 0
+        fi
+    done
+}
+
+# Print the SHA-512 crypt hash of a password in the form $6$<salt>$<digest>.
+# Without a second argument a new random salt is generated. With a previously
+# stored hash as second argument, its salt is reused, so the result can be
+# compared against that stored hash to verify a password.
+# The password is sent through stdin so it never appears in the process list.
+auth_hash_password() {
+    local password="$1"
+    local stored_hash="${2:-}"
+    local salt
+    local -a salt_args=()
+
+    if [[ -n "$stored_hash" ]]; then
+        IFS='$' read -r _ _ salt _ <<< "$stored_hash"
+        salt_args=(-salt "$salt")
+    fi
+
+    printf '%s' "$password" | openssl passwd -6 "${salt_args[@]}" -stdin
+}
+
+# Store a new user using the SQL template.
+auth_insert_user() {
+    local username="$1"
+    local password_hash="$2"
+    local template query
+
+    if ! template="$(cat "$AUTH_DIR/database/users_insert.sql")"; then
+        printf 'Error: no se pudo cargar la consulta de usuarios.\n' >&2
+        return 1
+    fi
+
+    if ! printf -v query "$template" \
+        "$(auth_sql_text "$username")" \
+        "$(auth_sql_text "$password_hash")"; then
+        printf 'Error: no se pudo preparar la consulta de usuarios.\n' >&2
+        return 1
+    fi
+
+    auth_query "$query"
+}
+
+# Register a new user after validating the username and password.
+register_user() {
+    local username password password_confirm
+    local password_hash inserted
+
+    auth_initialize || return 1
+
+    printf '\nREGISTRO DE USUARIO\n'
+    printf '%s\n' '-------------------'
+
+    auth_read_input "Usuario: " username auth_validate_username || return 1
+    auth_read_input "Contraseña: " password auth_validate_password secret || return 1
+
+    while true; do
+        auth_read_input "Confirmar contraseña: " password_confirm \
+            auth_validate_password secret || return 1
+
+        if [[ "$password_confirm" == "$password" ]]; then
+            break
+        fi
+
+        printf 'Las contraseñas no coinciden.\n' >&2
+    done
+
+    password_hash="$(auth_hash_password "$password")" || return 1
+
+    if ! inserted="$(auth_insert_user "$username" "$password_hash")"; then
+        printf 'Error: no se pudo registrar el usuario.\n' >&2
+        return 1
+    fi
+
+    if [[ "$inserted" != "1" ]]; then
+        printf 'Ya existe un usuario con ese nombre.\n' >&2
+        return 1
+    fi
+
+    printf '\nUsuario registrado correctamente.\n'
     return 0
 }
