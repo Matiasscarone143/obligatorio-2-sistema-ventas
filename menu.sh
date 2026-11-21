@@ -6,14 +6,14 @@ PROJECT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)" || exit 1
 # Store the authenticated username; an empty value means no active session.
 CURRENT_USER=""
 
-# Load available modules while the team develops each feature.
+# Load available application modules.
 load_modules() {
     local module
 
     for module in auth.sh products.sh sales.sh; do
         if [[ -f "$PROJECT_DIR/$module" ]]; then
             if ! source "$PROJECT_DIR/$module"; then
-                printf 'Error al cargar %s.\n' "$module" >&2
+                printf 'Error: no se pudo cargar el módulo %s.\n' "$module" >&2
                 return 1
             fi
         fi
@@ -22,12 +22,12 @@ load_modules() {
     return 0
 }
 
-# Run an available function in the current shell to preserve session changes.
+# Run a function in the current shell to preserve session changes.
 run_action() {
     local action="$1"
 
     if ! declare -F "$action" > /dev/null; then
-        printf 'Esta funcionalidad todavía no está disponible.\n' >&2
+        printf 'Error: la funcionalidad solicitada no está disponible.\n' >&2
         return 1
     fi
 
@@ -75,23 +75,32 @@ handle_private_option() {
     esac
 }
 
-# Keep the application running until the user exits or input ends.
+# Initialize storage and handle menu navigation.
 main() {
     local option
     local pause_input
 
     load_modules || return 1
 
+    # Verify that product initialization is available.
+    if ! declare -F products_initialize > /dev/null; then
+        printf 'Error: el módulo de productos no está disponible.\n' >&2
+        return 1
+    fi
+
+    # Initialize product storage once at application startup.
+    products_initialize || return 1
+
     while true; do
         show_menu
 
-        if ! read -r -p "Seleccioná una opción: " option; then
+        if ! read -r -p "Seleccione una opción: " option; then
             printf '\n'
             return 0
         fi
 
         if [[ "$option" == "0" ]]; then
-            printf 'Hasta luego.\n'
+            printf 'Sesión finalizada.\n'
             return 0
         fi
 
@@ -101,7 +110,7 @@ main() {
             handle_private_option "$option"
         fi
 
-        read -r -p "Presioná Enter para continuar..." pause_input || return 0
+        read -r -p "Presione Enter para continuar..." pause_input || return 0
     done
 }
 
