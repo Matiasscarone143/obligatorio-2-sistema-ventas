@@ -106,3 +106,111 @@ sales_read_input() {
 sales_format_cents() {
     printf '%d,%02d' "$(($1 / 100))" "$(($1 % 100))"
 }
+
+# Load an SQL template from the database directory.
+sales_load_template() {
+    local template
+
+    if ! template="$(cat "$SALES_DIR/database/$1")"; then
+        printf 'Error: no se pudo cargar la consulta de ventas.\n' >&2
+        return 1
+    fi
+
+    printf '%s' "$template"
+}
+
+# Look up a product by name and print "stock|price_cents".
+sales_find_product() {
+    local template query
+
+    template="$(sales_load_template sales_select_product.sql)" || return 1
+
+    if ! printf -v query "$template" "$(sales_sql_text "$1")"; then
+        printf 'Error: no se pudo preparar la consulta de ventas.\n' >&2
+        return 1
+    fi
+
+    sales_query "$query"
+}
+
+# Discount the stock and record the sale in a single transaction.
+# Prints 1 when the sale was recorded and 0 when the stock was not enough.
+sales_register() {
+    local product_name="$1"
+    local quantity="$2"
+    local template query
+    local name_sql user_sql
+
+    template="$(sales_load_template sales_sell.sql)" || return 1
+
+    name_sql="$(sales_sql_text "$product_name")"
+    user_sql="$(sales_sql_text "$CURRENT_USER")"
+
+    if ! printf -v query "$template" \
+        "$quantity" "$name_sql" "$quantity" \
+        "$user_sql" "$quantity" "$name_sql"; then
+        printf 'Error: no se pudo preparar la consulta de ventas.\n' >&2
+        return 1
+    fi
+
+    sales_query "$query"
+}
+
+# Ask for a product and a quantity, then sell it to the authenticated user.
+sell_product() {
+    local name quantity
+    local product stock price_cents
+    local registered total_cents
+
+    if [[ -z "${CURRENT_USER:-}" ]]; then
+        printf 'Debe iniciar sesión para comprar productos.\n' >&2
+        return 1
+    fi
+
+    sales_initialize || return 1
+
+    printf '\nCOMPRA DE PRODUCTO\n'
+    printf '%s\n' '------------------'
+
+    sales_read_input "Nombre del producto: " name sales_validate_text || return 1
+    name="$(sales_normalize_label "$name")" || return 1
+
+    if ! product="$(sales_find_product "$name")"; then
+        printf 'Error: no se pudo consultar el producto.\n' >&2
+        return 1
+    fi
+
+    if [[ -z "$product" ]]; then
+        printf 'No existe un producto con ese nombre.\n' >&2
+        return 1
+    fi
+
+    stock="${product%%|*}"
+    price_cents="${product#*|}"
+
+    printf 'Stock disponible: %s\n' "$stock"
+    printf 'Precio unitario: %s\n' "$(sales_format_cents "$price_cents")"
+
+    sales_read_input "Cantidad a comprar: " quantity sales_validate_quantity || return 1
+
+    if (( quantity > stock )); then
+        printf 'ALERTA: stock insuficiente. Solo quedan %s unidades.\n' "$stock" >&2
+        return 1
+    fi
+
+    if ! registered="$(sales_register "$name" "$quantity")"; then
+        printf 'Error: no se pudo registrar la compra.\n' >&2
+        return 1
+    fi
+
+    if [[ "$registered" != "1" ]]; then
+        printf 'ALERTA: el stock cambió y ya no alcanza para la compra.\n' >&2
+        return 1
+    fi
+
+    total_cents=$((quantity * price_cents))
+
+    printf '\nCompra registrada: %s x %s. Total: %s.\n' \
+        "$quantity" "$name" "$(sales_format_cents "$total_cents")"
+    return 0
+}
