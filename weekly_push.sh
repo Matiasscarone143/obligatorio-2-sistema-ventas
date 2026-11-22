@@ -83,6 +83,11 @@ weekly_run_checks() {
 # Time window used to count commits and modified lines.
 WEEKLY_SINCE="1 week ago"
 
+# Subject of the commits that record the weekly log. They are not real work,
+# so they are left out of the counts; otherwise the script would count itself
+# and hide the alert for weeks without commits.
+WEEKLY_REPORT_SUBJECT="^docs: weekly report"
+
 # Files that must never be committed automatically (the local database).
 WEEKLY_EXCLUDED_PATHS=(":(exclude)data" ":(exclude)*.db")
 
@@ -121,12 +126,14 @@ weekly_commit_pending() {
 weekly_collect_stats() {
     local commits lines
 
-    if ! commits="$(weekly_git rev-list --count --since="$WEEKLY_SINCE" HEAD)"; then
+    if ! commits="$(weekly_git rev-list --count --since="$WEEKLY_SINCE" \
+        --grep="$WEEKLY_REPORT_SUBJECT" --invert-grep HEAD)"; then
         printf 'Error: no se pudo leer el historial de commits.\n' >&2
         return 1
     fi
 
     if ! lines="$(weekly_git log --since="$WEEKLY_SINCE" --numstat --format= \
+        --grep="$WEEKLY_REPORT_SUBJECT" --invert-grep \
         | awk '$1 ~ /^[0-9]+$/ { added += $1; deleted += $2 }
                END { printf "%d %d", added, deleted }')"; then
         printf 'Error: no se pudieron contar las líneas modificadas.\n' >&2
@@ -151,6 +158,69 @@ weekly_print_report() {
         "$((added + deleted))" "$added" "$deleted" "$commits"
 }
 
+WEEKLY_README="$WEEKLY_DIR/README.md"
+WEEKLY_LOG_TITLE="## Registro semanal"
+
+# Append a row to the weekly log table in README.md.
+# The log is the last section of the file; the title and the table header are
+# created the first time. Arguments: branch, commits, added, deleted.
+weekly_append_log() {
+    local branch="$1"
+    local commits="$2"
+    local added="$3"
+    local deleted="$4"
+    local timestamp lines status
+
+    timestamp="$(date '+%Y-%m-%d %H:%M')"
+
+    if (( commits == 0 )); then
+        lines="-"
+        status="ALERTA: sin commits"
+    else
+        lines="$((added + deleted)) (+$added / -$deleted)"
+        status="OK"
+    fi
+
+    # Make sure the file ends with a newline before appending.
+    if [[ -s "$WEEKLY_README" && -n "$(tail -c 1 "$WEEKLY_README")" ]]; then
+        printf '\n' >> "$WEEKLY_README" || return 1
+    fi
+
+    if [[ ! -f "$WEEKLY_README" ]] \
+        || ! grep -qxF "$WEEKLY_LOG_TITLE" "$WEEKLY_README"; then
+        {
+            [[ -s "$WEEKLY_README" ]] && printf '\n'
+            printf '%s\n\n' "$WEEKLY_LOG_TITLE"
+            printf '| Fecha | Rama | Commits | Líneas modificadas | Estado |\n'
+            printf '|---|---|---|---|---|\n'
+        } >> "$WEEKLY_README" || return 1
+    fi
+
+    printf '| %s | %s | %d | %s | %s |\n' \
+        "$timestamp" "$branch" "$commits" "$lines" "$status" \
+        >> "$WEEKLY_README"
+}
+
+# Commit the updated README.md.
+weekly_commit_log() {
+    local message
+
+    message="docs: weekly report ($(date +%F))"
+
+    if ! weekly_git add -- "$WEEKLY_README"; then
+        printf 'Error: no se pudo preparar el README.md.\n' >&2
+        return 1
+    fi
+
+    if ! weekly_git commit --quiet -m "$message" -- "$WEEKLY_README"; then
+        printf 'Error: no se pudo confirmar el registro semanal.\n' >&2
+        return 1
+    fi
+
+    printf 'Registro semanal confirmado: %s\n' "$message"
+    return 0
+}
+
 # Entry point.
 weekly_main() {
     local commits added deleted
@@ -163,6 +233,14 @@ weekly_main() {
 
     read -r commits added deleted < <(weekly_collect_stats) || return 1
     weekly_print_report "$commits" "$added" "$deleted"
+
+    if ! weekly_append_log "$(weekly_current_branch)" \
+        "$commits" "$added" "$deleted"; then
+        printf 'Error: no se pudo escribir el registro en el README.md.\n' >&2
+        return 1
+    fi
+
+    weekly_commit_log || return 1
 
     return 0
 }
