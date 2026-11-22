@@ -5,6 +5,14 @@
 # Commits pending changes, reports how many lines were modified during the
 # last week (or warns when there were no commits), records the result in
 # README.md and pushes the current branch to the remote repository.
+#
+# Weekly scheduling with cron (edit with "crontab -e", list with "crontab -l"):
+#
+#   0 9 * * 1 /absolute/path/to/weekly_push.sh >> "$HOME/weekly_push.log" 2>&1
+#
+# That runs it every Monday at 09:00. Keep the log file outside the repository.
+# Cron has no terminal, so the remote must authenticate without prompting
+# (SSH key or stored credentials).
 
 # Resolve the repository directory independently of the working directory.
 WEEKLY_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)" || {
@@ -89,7 +97,7 @@ WEEKLY_SINCE="1 week ago"
 WEEKLY_REPORT_SUBJECT="^docs: weekly report"
 
 # Files that must never be committed automatically (the local database).
-WEEKLY_EXCLUDED_PATHS=(":(exclude)data" ":(exclude)*.db")
+WEEKLY_EXCLUDED_PATHS=(":(exclude)data" ":(exclude)*.db" ":(exclude)*.log")
 
 # Succeed when there are uncommitted changes outside the excluded paths.
 weekly_has_pending_changes() {
@@ -221,6 +229,22 @@ weekly_commit_log() {
     return 0
 }
 
+# Push the branch to the remote, setting the upstream if it is not set yet.
+# Prompts are disabled so a missing credential fails instead of hanging.
+weekly_push_branch() {
+    local branch="$1"
+
+    if ! GIT_TERMINAL_PROMPT=0 git -C "$WEEKLY_DIR" push --quiet \
+        --set-upstream "$WEEKLY_REMOTE" "$branch"; then
+        printf 'Error: no se pudo subir la rama "%s" a "%s".\n' \
+            "$branch" "$WEEKLY_REMOTE" >&2
+        return 1
+    fi
+
+    printf 'Rama "%s" subida a "%s".\n' "$branch" "$WEEKLY_REMOTE"
+    return 0
+}
+
 # Entry point.
 weekly_main() {
     local commits added deleted
@@ -241,6 +265,7 @@ weekly_main() {
     fi
 
     weekly_commit_log || return 1
+    weekly_push_branch "$(weekly_current_branch)" || return 1
 
     return 0
 }
