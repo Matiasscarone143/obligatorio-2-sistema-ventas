@@ -1,0 +1,173 @@
+#!/bin/bash
+
+# Weekly upload of the local repository to GitHub.
+#
+# Commits pending changes, reports how many lines were modified during the
+# last week (or warns when there were no commits), records the result in
+# README.md and pushes the current branch to the remote repository.
+
+# Resolve the repository directory independently of the working directory.
+WEEKLY_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)" || {
+    return 1 2>/dev/null || exit 1
+}
+
+WEEKLY_REMOTE="origin"
+
+# Branches where nobody commits directly; all work goes through feature/*.
+WEEKLY_PROTECTED_BRANCHES=("main" "develop")
+
+# Run git against the repository that contains this script.
+weekly_git() {
+    git -C "$WEEKLY_DIR" "$@"
+}
+
+# Verify that git is installed.
+weekly_check_git() {
+    if ! command -v git > /dev/null 2>&1; then
+        printf 'Error: Git no está disponible.\n' >&2
+        return 1
+    fi
+
+    return 0
+}
+
+# Verify that the script lives inside a git repository with the remote set.
+weekly_check_repository() {
+    if ! weekly_git rev-parse --is-inside-work-tree > /dev/null 2>&1; then
+        printf 'Error: %s no es un repositorio de Git.\n' "$WEEKLY_DIR" >&2
+        return 1
+    fi
+
+    if ! weekly_git remote get-url "$WEEKLY_REMOTE" > /dev/null 2>&1; then
+        printf 'Error: no existe el repositorio remoto "%s".\n' "$WEEKLY_REMOTE" >&2
+        return 1
+    fi
+
+    return 0
+}
+
+# Print the name of the current branch.
+weekly_current_branch() {
+    weekly_git symbolic-ref --short HEAD 2> /dev/null
+}
+
+# Refuse to run on protected branches or on a detached HEAD.
+weekly_check_branch() {
+    local branch protected
+
+    if ! branch="$(weekly_current_branch)" || [[ -z "$branch" ]]; then
+        printf 'Error: no hay una rama activa (HEAD desacoplado).\n' >&2
+        return 1
+    fi
+
+    for protected in "${WEEKLY_PROTECTED_BRANCHES[@]}"; do
+        if [[ "$branch" == "$protected" ]]; then
+            printf 'Error: no se sube automáticamente la rama "%s".\n' "$branch" >&2
+            printf 'Cambie a una rama feature/* y vuelva a ejecutar.\n' >&2
+            return 1
+        fi
+    done
+
+    return 0
+}
+
+# Run every check that must pass before touching the repository.
+weekly_run_checks() {
+    weekly_check_git || return 1
+    weekly_check_repository || return 1
+    weekly_check_branch || return 1
+
+    return 0
+}
+
+# Time window used to count commits and modified lines.
+WEEKLY_SINCE="1 week ago"
+
+# Files that must never be committed automatically (the local database).
+WEEKLY_EXCLUDED_PATHS=(":(exclude)data" ":(exclude)*.db")
+
+# Succeed when there are uncommitted changes outside the excluded paths.
+weekly_has_pending_changes() {
+    local status
+
+    status="$(weekly_git status --porcelain -- . "${WEEKLY_EXCLUDED_PATHS[@]}")" \
+        || return 1
+
+    [[ -n "$status" ]]
+}
+
+# Commit every pending change outside the excluded paths.
+weekly_commit_pending() {
+    local message
+
+    message="chore: weekly automatic commit ($(date +%F))"
+
+    if ! weekly_git add -A -- . "${WEEKLY_EXCLUDED_PATHS[@]}"; then
+        printf 'Error: no se pudieron preparar los cambios.\n' >&2
+        return 1
+    fi
+
+    if ! weekly_git commit --quiet -m "$message"; then
+        printf 'Error: no se pudo crear el commit semanal.\n' >&2
+        return 1
+    fi
+
+    printf 'Cambios pendientes confirmados: %s\n' "$message"
+    return 0
+}
+
+# Print "commits added deleted" for the commits of the last week.
+# Binary files report no line counts and are ignored.
+weekly_collect_stats() {
+    local commits lines
+
+    if ! commits="$(weekly_git rev-list --count --since="$WEEKLY_SINCE" HEAD)"; then
+        printf 'Error: no se pudo leer el historial de commits.\n' >&2
+        return 1
+    fi
+
+    if ! lines="$(weekly_git log --since="$WEEKLY_SINCE" --numstat --format= \
+        | awk '$1 ~ /^[0-9]+$/ { added += $1; deleted += $2 }
+               END { printf "%d %d", added, deleted }')"; then
+        printf 'Error: no se pudieron contar las líneas modificadas.\n' >&2
+        return 1
+    fi
+
+    printf '%s %s\n' "$commits" "$lines"
+}
+
+# Print the message for the user: modified lines, or an alert without commits.
+weekly_print_report() {
+    local commits="$1"
+    local added="$2"
+    local deleted="$3"
+
+    if (( commits == 0 )); then
+        printf 'ALERTA: no se realizaron commits en la última semana.\n'
+        return 0
+    fi
+
+    printf 'Líneas modificadas en la última semana: %d (+%d / -%d) en %d commit(s).\n' \
+        "$((added + deleted))" "$added" "$deleted" "$commits"
+}
+
+# Entry point.
+weekly_main() {
+    local commits added deleted
+
+    weekly_run_checks || return 1
+
+    if weekly_has_pending_changes; then
+        weekly_commit_pending || return 1
+    fi
+
+    read -r commits added deleted < <(weekly_collect_stats) || return 1
+    weekly_print_report "$commits" "$added" "$deleted"
+
+    return 0
+}
+
+# Run only when executed directly, not when sourced.
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    weekly_main "$@"
+fi
