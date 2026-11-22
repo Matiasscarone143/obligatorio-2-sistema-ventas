@@ -50,3 +50,59 @@ sales_initialize() {
 
     return 0
 }
+
+# Require at least one non-whitespace character.
+sales_validate_text() {
+    if [[ ! "$1" =~ [^[:space:]] ]]; then
+        printf 'Este campo es obligatorio.\n' >&2
+        return 1
+    fi
+
+    return 0
+}
+
+# Validate a positive whole quantity within the supported range.
+sales_validate_quantity() {
+    if [[ ! "$1" =~ ^[1-9][0-9]{0,8}$ ]]; then
+        printf 'Cantidad inválida. Debe ser un entero entre 1 y 999999999.\n' >&2
+        return 1
+    fi
+
+    return 0
+}
+
+# Trim surrounding whitespace and convert the value to lowercase.
+# Products are stored this way, so the lookup must match.
+sales_normalize_label() {
+    local value="$1"
+
+    value="${value#"${value%%[![:space:]]*}"}"
+    value="${value%"${value##*[![:space:]]}"}"
+
+    printf '%s' "${value,,}"
+}
+
+# Read validated input and assign it to the caller's destination variable.
+sales_read_input() {
+    local _input_prompt="$1"
+    local _input_destination="$2"
+    local _input_validator="$3"
+    local _input_value
+
+    while true; do
+        if ! read -r -p "$_input_prompt" _input_value; then
+            printf '\nOperación cancelada.\n' >&2
+            return 1
+        fi
+
+        if "$_input_validator" "$_input_value"; then
+            printf -v "$_input_destination" '%s' "$_input_value"
+            return 0
+        fi
+    done
+}
+
+# Format integer cents as an amount with a decimal comma.
+sales_format_cents() {
+    printf '%d,%02d' "$(($1 / 100))" "$(($1 % 100))"
+}
