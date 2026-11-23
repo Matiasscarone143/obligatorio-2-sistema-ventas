@@ -24,7 +24,7 @@ products_sql_text() {
 
 # Initialize the database and products table.
 products_initialize() {
-    local schema_file="$PRODUCTS_DIR/database/products_schema.sql"
+    local schema_file="$PRODUCTS_DIR/database/schema.sql"
 
     if ! command -v sqlite3 > /dev/null 2>&1; then
         printf 'Error: SQLite no está disponible.\n' >&2

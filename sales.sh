@@ -24,7 +24,7 @@ sales_sql_text() {
 
 # Create the database file and the sales table if they do not exist.
 sales_initialize() {
-    local schema_file="$SALES_DIR/database/sales_schema.sql"
+    local schema_file="$SALES_DIR/database/schema.sql"
 
     if ! command -v sqlite3 > /dev/null 2>&1; then
         printf 'Error: SQLite no está disponible.\n' >&2
