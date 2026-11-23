@@ -31,3 +31,4 @@ Desde la carpeta del proyecto:
 ## Documentación
 
 - [Decisiones de diseño](docs/decisiones.md): convenciones, base de datos, contraseñas y uso de IA.
+- [Buenas prácticas para reportar issues](docs/buenas-practicas-issues.md): qué incluir en un bug, una documentación, un feature request y una mejora.
