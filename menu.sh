@@ -6,6 +6,38 @@ PROJECT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)" || exit 1
 # Store the authenticated username; an empty value means no active session.
 CURRENT_USER=""
 
+# Database file and the schema that describes all of its tables.
+DATABASE_FILE="$PROJECT_DIR/data/sales.db"
+DATABASE_SCHEMA="$PROJECT_DIR/database/schema.sql"
+
+# Create every table from the schema. The schema only creates what is missing,
+# so running it on an existing database leaves its data untouched.
+initialize_database() {
+    if ! command -v sqlite3 > /dev/null 2>&1; then
+        printf 'Error: SQLite no está disponible.\n' >&2
+        return 1
+    fi
+
+    if [[ ! -r "$DATABASE_SCHEMA" ]]; then
+        printf 'Error: no se pudo acceder al esquema de la base de datos.\n' >&2
+        return 1
+    fi
+
+    if ! mkdir -p -- "$PROJECT_DIR/data"; then
+        printf 'Error: no se pudo preparar el almacenamiento.\n' >&2
+        return 1
+    fi
+
+    if ! sqlite3 -batch -bail \
+        -cmd ".timeout 5000" \
+        "$DATABASE_FILE" < "$DATABASE_SCHEMA"; then
+        printf 'Error: no se pudo inicializar la base de datos.\n' >&2
+        return 1
+    fi
+
+    return 0
+}
+
 # Load available application modules.
 load_modules() {
     local module
@@ -82,14 +114,8 @@ main() {
 
     load_modules || return 1
 
-    # Verify that product initialization is available.
-    if ! declare -F products_initialize > /dev/null; then
-        printf 'Error: el módulo de productos no está disponible.\n' >&2
-        return 1
-    fi
-
-    # Initialize product storage once at application startup.
-    products_initialize || return 1
+    # Create the whole database once at application startup.
+    initialize_database || return 1
 
     while true; do
         show_menu

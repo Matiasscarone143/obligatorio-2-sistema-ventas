@@ -24,7 +24,7 @@ auth_sql_text() {
 
 # Create the database file and the users table if they do not exist.
 auth_initialize() {
-    local schema_file="$AUTH_DIR/database/users_schema.sql"
+    local schema_file="$AUTH_DIR/database/schema.sql"
 
     if ! command -v sqlite3 > /dev/null 2>&1; then
         printf 'Error: SQLite no está disponible.\n' >&2

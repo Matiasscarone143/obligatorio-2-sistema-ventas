@@ -20,12 +20,20 @@ Este documento registra las decisiones de diseño del sistema y sus motivos.
   el archivo `data/sales.db`.
 - **SQL fuera del código:** las consultas viven en `database/*.sql` y los scripts
   las cargan. Así la lógica y el SQL quedan separados.
-- **Un archivo de esquema por módulo:** `users_schema.sql` y `products_schema.sql`.
-  Cada dueño toca solo los suyos, lo que evita conflictos de merge.
-- **Arranque idempotente:** los esquemas usan `CREATE TABLE IF NOT EXISTS`, así que
-  se pueden ejecutar en cada arranque: crean lo que falta y no pisan lo que existe.
-- **Evolución prevista:** al integrar todas las ramas, unir los esquemas en un único
-  `database/schema.sql` para ver toda la base en un solo lugar.
+- **Un único esquema:** `database/schema.sql` define todas las tablas (`users`,
+  `products` y `sales`) en orden de dependencia, porque `sales` referencia a
+  `products`. Hay un solo lugar donde ver cómo es la base.
+- **Arranque idempotente:** `menu.sh` ejecuta el esquema completo cada vez que se
+  abre el programa. Las tablas usan `CREATE TABLE IF NOT EXISTS`: se crea lo que
+  falta y no se toca lo que ya existe, incluidos los datos. Esto también repara una
+  base que haya quedado incompleta, cosa que no haría comprobar solo si el archivo
+  existe.
+- **Módulos independientes:** cada módulo (`auth.sh`, `products.sh`, `sales.sh`)
+  puede inicializar la base por su cuenta con ese mismo esquema, así que se pueden
+  cargar y probar por separado.
+- **Historia:** durante el desarrollo en paralelo había un archivo de esquema por
+  módulo, para que cada integrante trabajara sin pisar a los demás. Al integrar las
+  ramas se unificaron en `schema.sql`.
 - **Inyección SQL:** todo dato que escribe el usuario se escapa duplicando las
   comillas simples antes de entrar a una consulta. Un nombre como `D'Angelo` no
   rompe la consulta ni abre la puerta a inyección.
