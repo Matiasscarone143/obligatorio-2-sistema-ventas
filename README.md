@@ -71,11 +71,25 @@ Abrir el editor de tareas con `crontab -e` y agregar:
 Para probar sin esperar al lunes: click derecho sobre la tarea → **Ejecutar**.
 El log queda en `C:\Users\<usuario>\weekly_push.log`.
 
+### Autenticación sin terminal (paso previo obligatorio)
+
+El script corre sin ventana de terminal, por lo que el `git push` no puede pedir
+usuario y contraseña. Hay que guardar las credenciales antes de configurar la tarea:
+
+- **Windows:** hacer al menos un `git push` manual desde Git Bash en este repositorio.
+  Git for Windows guarda el token en el Administrador de credenciales de Windows y lo
+  reutiliza en silencio en todas las ejecuciones posteriores, incluidas las del
+  Programador de tareas.
+- **Linux / WSL:** usar una clave SSH (`ssh-keygen` + agregar la clave pública en
+  GitHub → Settings → SSH keys), o ejecutar `gh auth login` y elegir HTTPS con
+  almacenamiento de credenciales.
+
+Si no se hace este paso primero, el script falla de inmediato con un error de
+autenticación (no queda colgado: tiene `GIT_TERMINAL_PROMPT=0`).
+
 ### Indicaciones comunes
 
 - Usar la ruta absoluta del script y dejar el log fuera del repositorio.
-- El push necesita autenticarse sin pedir datos (clave SSH o credenciales guardadas),
-  ya que el script corre sin terminal.
 - Confirma y sube el trabajo aunque no esté terminado, por eso conviene usarlo solo en
   ramas propias. Los motivos están en [Decisiones de diseño](docs/decisiones.md).
 
