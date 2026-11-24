@@ -65,3 +65,9 @@ Después, `crontab -l` lista las tareas programadas. Algunas indicaciones:
 
 - [Decisiones de diseño](docs/decisiones.md): convenciones, base de datos, contraseñas y uso de IA.
 - [Buenas prácticas para reportar issues](docs/buenas-practicas-issues.md): qué incluir en un bug, una documentación, un feature request y una mejora.
+
+## Registro semanal
+
+| Fecha | Rama | Commits | Líneas modificadas | Estado |
+|---|---|---|---|---|
+| 2026-11-23 22:00 | feature/fix-weekly-ignored-paths | 37 | 1691 (+1634 / -57) | OK |
