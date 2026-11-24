@@ -28,6 +28,39 @@ Desde la carpeta del proyecto:
 ./menu.sh
 ```
 
+## Script semanal
+
+`weekly_push.sh` automatiza la subida del código a GitHub. Cada vez que se ejecuta:
+
+1. Confirma los cambios pendientes de la rama actual (sin incluir `data/`, `*.db` ni `*.log`).
+2. Muestra las líneas modificadas en la última semana, o una alerta si no hubo commits.
+3. Registra el resultado en la tabla **Registro semanal**, al final de este archivo, y la confirma.
+4. Sube la rama a `origin`.
+
+Se niega a ejecutarse en `main` y `develop`: hay que estar en una rama `feature/*`.
+
+Para ejecutarlo a mano:
+
+```bash
+./weekly_push.sh
+```
+
+Para que se ejecute solo cada lunes a las 9:00, abrir el editor de tareas con
+`crontab -e` y agregar:
+
+```
+0 9 * * 1 /ruta/absoluta/weekly_push.sh >> "$HOME/weekly_push.log" 2>&1
+```
+
+Después, `crontab -l` lista las tareas programadas. Algunas indicaciones:
+
+- Usar la ruta absoluta del script y dejar el log fuera del repositorio.
+- Cron no tiene terminal: el push necesita autenticarse sin pedir datos (clave SSH o
+  credenciales guardadas).
+- Git Bash en Windows no incluye `crontab`; usar WSL o Linux.
+- Confirma y sube el trabajo aunque no esté terminado, por eso conviene usarlo solo en
+  ramas propias. Los motivos están en [Decisiones de diseño](docs/decisiones.md).
+
 ## Documentación
 
 - [Decisiones de diseño](docs/decisiones.md): convenciones, base de datos, contraseñas y uso de IA.
