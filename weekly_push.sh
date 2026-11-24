@@ -96,8 +96,12 @@ WEEKLY_SINCE="1 week ago"
 # and hide the alert for weeks without commits.
 WEEKLY_REPORT_SUBJECT="^docs: weekly report"
 
-# Files that must never be committed automatically (the local database).
+# Files that must never be committed automatically (the local database and logs).
+# The first array is used as a pathspec to read the status; the second one lists
+# the same paths to unstage them after "git add -A". Naming an ignored folder in
+# the exclude pathspec of "git add" makes it fail, so the exclusion is done here.
 WEEKLY_EXCLUDED_PATHS=(":(exclude)data" ":(exclude)*.db" ":(exclude)*.log")
+WEEKLY_EXCLUDED_NAMES=("data" "*.db" "*.log")
 
 # Succeed when there are uncommitted changes outside the excluded paths.
 weekly_has_pending_changes() {
@@ -115,9 +119,20 @@ weekly_commit_pending() {
 
     message="chore: weekly automatic commit ($(date +%F))"
 
-    if ! weekly_git add -A -- . "${WEEKLY_EXCLUDED_PATHS[@]}"; then
+    if ! weekly_git add -A; then
         printf 'Error: no se pudieron preparar los cambios.\n' >&2
         return 1
+    fi
+
+    # Take the excluded paths back out, even if .gitignore does not cover them.
+    if ! weekly_git reset -q -- "${WEEKLY_EXCLUDED_NAMES[@]}"; then
+        printf 'Error: no se pudieron excluir los archivos locales.\n' >&2
+        return 1
+    fi
+
+    # Nothing left to commit once the excluded paths are removed.
+    if weekly_git diff --cached --quiet; then
+        return 0
     fi
 
     if ! weekly_git commit --quiet -m "$message"; then
