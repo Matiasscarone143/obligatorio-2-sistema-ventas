@@ -45,19 +45,37 @@ Para ejecutarlo a mano:
 ./weekly_push.sh
 ```
 
-Para que se ejecute solo cada lunes a las 9:00, abrir el editor de tareas con
-`crontab -e` y agregar:
+Para que se ejecute solo cada lunes a las 9:00:
+
+### Linux / WSL
+
+Abrir el editor de tareas con `crontab -e` y agregar:
 
 ```
 0 9 * * 1 /ruta/absoluta/weekly_push.sh >> "$HOME/weekly_push.log" 2>&1
 ```
 
-Después, `crontab -l` lista las tareas programadas. Algunas indicaciones:
+`crontab -l` lista las tareas programadas.
+
+### Windows (Programador de tareas)
+
+1. Buscar **Programador de tareas** en el menú inicio y abrirlo.
+2. Panel derecho → **Crear tarea básica...**
+3. Nombre: `weekly_push_obligatorio2` → Siguiente.
+4. Desencadenador: **Semanalmente**, día **Lunes**, hora **09:00** → Siguiente.
+5. Acción: **Iniciar un programa** → Siguiente.
+   - Programa: `C:\Program Files\Git\bin\bash.exe`
+   - Argumentos: `--login -c "/ruta/al/repo/weekly_push.sh >> /c/Users/<usuario>/weekly_push.log 2>&1"`
+6. Finalizar.
+
+Para probar sin esperar al lunes: click derecho sobre la tarea → **Ejecutar**.
+El log queda en `C:\Users\<usuario>\weekly_push.log`.
+
+### Indicaciones comunes
 
 - Usar la ruta absoluta del script y dejar el log fuera del repositorio.
-- Cron no tiene terminal: el push necesita autenticarse sin pedir datos (clave SSH o
-  credenciales guardadas).
-- Git Bash en Windows no incluye `crontab`; usar WSL o Linux.
+- El push necesita autenticarse sin pedir datos (clave SSH o credenciales guardadas),
+  ya que el script corre sin terminal.
 - Confirma y sube el trabajo aunque no esté terminado, por eso conviene usarlo solo en
   ramas propias. Los motivos están en [Decisiones de diseño](docs/decisiones.md).
 
