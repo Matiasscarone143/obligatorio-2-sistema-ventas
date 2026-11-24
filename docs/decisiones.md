@@ -76,6 +76,47 @@ Las contraseñas nunca se guardan en texto plano. Se guarda un hash con
 - Usuario: de 3 a 20 letras, números o guiones bajos. Contraseña: de 6 a 64
   caracteres, sin espacios.
 
+## Script semanal
+
+`weekly_push.sh` confirma los cambios pendientes y sube la rama a GitHub cada semana,
+sin intervención. Se implementó porque la consigna lo exige. Cómo usarlo y programarlo
+está en el [README](../README.md).
+
+**Por qué no se recomienda en un equipo real:**
+
+- Un commit debe ser intencional y revisable. El script confirma lo que encuentre en
+  ese momento, aunque el trabajo esté a medias, sin que nadie decida que está listo.
+- Puede subir código que no compila, archivos de prueba o, con mala suerte, datos
+  sensibles.
+- Los mensajes automáticos (`chore: weekly automatic commit`) no explican qué cambió,
+  y llenan el historial de commits que no aportan al leerlo o al buscar un error.
+- Se salta la revisión: el flujo normal es que cada persona suba su trabajo cuando
+  termina.
+
+**Qué parte es más grave:** el commit automático queda en la máquina y se puede
+corregir (`git commit --amend`, `git reset`, `git rebase -i`). El push lo **publica**:
+si se coló un secreto o código roto, queda en GitHub, y borrarlo exige reescribir el
+historial remoto.
+
+**Medidas que reducen el riesgo:**
+
+- Se niega a ejecutarse en `main` y `develop`, y con HEAD desacoplado. Solo sube
+  ramas `feature/*`, que siguen entrando a `develop` por Pull Request y revisión.
+- No incluye `data/`, `*.db` ni `*.log`, para que la base de datos y los registros
+  locales no lleguen a GitHub aunque falte el `.gitignore`.
+- Los commits que registran el informe (`docs: weekly report`) se excluyen del
+  conteo. Si no, el script se contaría a sí mismo y ocultaría la alerta de las
+  semanas sin actividad.
+- Al mergear la rama, conviene un merge commit y revisar el historial antes de
+  integrarlo.
+
+**Limitaciones conocidas:**
+
+- Se probó contra un repositorio remoto local; la ejecución programada con `cron`
+  depende de que el push pueda autenticarse sin terminal.
+- El registro semanal debe ser la última sección del `README.md`, porque el script
+  agrega las filas al final del archivo.
+
 ## Uso de inteligencia artificial
 
 - **Herramienta:** Claude Code.
