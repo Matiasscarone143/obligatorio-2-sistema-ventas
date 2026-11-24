@@ -29,10 +29,17 @@ weekly_git() {
     git -C "$WEEKLY_DIR" "$@"
 }
 
+# Print a timestamped message; format and arguments mirror printf.
+weekly_log() {
+    local fmt="$1"; shift
+    # shellcheck disable=SC2059
+    printf "[$(date '+%Y-%m-%d %H:%M:%S')] $fmt" "$@"
+}
+
 # Verify that git is installed.
 weekly_check_git() {
     if ! command -v git > /dev/null 2>&1; then
-        printf 'Error: Git no está disponible.\n' >&2
+        weekly_log 'Error: Git no está disponible.\n' >&2
         return 1
     fi
 
@@ -42,12 +49,12 @@ weekly_check_git() {
 # Verify that the script lives inside a git repository with the remote set.
 weekly_check_repository() {
     if ! weekly_git rev-parse --is-inside-work-tree > /dev/null 2>&1; then
-        printf 'Error: %s no es un repositorio de Git.\n' "$WEEKLY_DIR" >&2
+        weekly_log 'Error: %s no es un repositorio de Git.\n' "$WEEKLY_DIR" >&2
         return 1
     fi
 
     if ! weekly_git remote get-url "$WEEKLY_REMOTE" > /dev/null 2>&1; then
-        printf 'Error: no existe el repositorio remoto "%s".\n' "$WEEKLY_REMOTE" >&2
+        weekly_log 'Error: no existe el repositorio remoto "%s".\n' "$WEEKLY_REMOTE" >&2
         return 1
     fi
 
@@ -64,14 +71,14 @@ weekly_check_branch() {
     local branch protected
 
     if ! branch="$(weekly_current_branch)" || [[ -z "$branch" ]]; then
-        printf 'Error: no hay una rama activa (HEAD desacoplado).\n' >&2
+        weekly_log 'Error: no hay una rama activa (HEAD desacoplado).\n' >&2
         return 1
     fi
 
     for protected in "${WEEKLY_PROTECTED_BRANCHES[@]}"; do
         if [[ "$branch" == "$protected" ]]; then
-            printf 'Error: no se sube automáticamente la rama "%s".\n' "$branch" >&2
-            printf 'Cambie a una rama feature/* y vuelva a ejecutar.\n' >&2
+            weekly_log 'Error: no se sube automáticamente la rama "%s".\n' "$branch" >&2
+            weekly_log 'Cambie a una rama feature/* y vuelva a ejecutar.\n' >&2
             return 1
         fi
     done
@@ -120,13 +127,13 @@ weekly_commit_pending() {
     message="chore: weekly automatic commit ($(date +%F))"
 
     if ! weekly_git add -A; then
-        printf 'Error: no se pudieron preparar los cambios.\n' >&2
+        weekly_log 'Error: no se pudieron preparar los cambios.\n' >&2
         return 1
     fi
 
     # Take the excluded paths back out, even if .gitignore does not cover them.
     if ! weekly_git reset -q -- "${WEEKLY_EXCLUDED_NAMES[@]}"; then
-        printf 'Error: no se pudieron excluir los archivos locales.\n' >&2
+        weekly_log 'Error: no se pudieron excluir los archivos locales.\n' >&2
         return 1
     fi
 
@@ -136,31 +143,51 @@ weekly_commit_pending() {
     fi
 
     if ! weekly_git commit --quiet -m "$message"; then
-        printf 'Error: no se pudo crear el commit semanal.\n' >&2
+        weekly_log 'Error: no se pudo crear el commit semanal.\n' >&2
         return 1
     fi
 
-    printf 'Cambios pendientes confirmados: %s\n' "$message"
+    weekly_log 'Cambios pendientes confirmados: %s\n' "$message"
     return 0
 }
 
-# Print "commits added deleted" for the commits of the last week.
+# Print "commits added deleted" for the commits since the last weekly report.
+# Falls back to the WEEKLY_SINCE window when no previous report exists.
 # Binary files report no line counts and are ignored.
 weekly_collect_stats() {
-    local commits lines
+    local commits lines base_ref range
 
-    if ! commits="$(weekly_git rev-list --count --since="$WEEKLY_SINCE" \
-        --grep="$WEEKLY_REPORT_SUBJECT" --invert-grep HEAD)"; then
-        printf 'Error: no se pudo leer el historial de commits.\n' >&2
-        return 1
-    fi
+    # Count from the last weekly-report commit so successive runs detect
+    # "nothing new since last push" rather than re-counting the whole week.
+    base_ref="$(weekly_git log --format="%H" --grep="$WEEKLY_REPORT_SUBJECT" -1 2>/dev/null)"
 
-    if ! lines="$(weekly_git log --since="$WEEKLY_SINCE" --numstat --format= \
-        --grep="$WEEKLY_REPORT_SUBJECT" --invert-grep \
-        | awk '$1 ~ /^[0-9]+$/ { added += $1; deleted += $2 }
-               END { printf "%d %d", added, deleted }')"; then
-        printf 'Error: no se pudieron contar las líneas modificadas.\n' >&2
-        return 1
+    if [[ -n "$base_ref" ]]; then
+        range="${base_ref}..HEAD"
+        if ! commits="$(weekly_git rev-list --count \
+            --grep="$WEEKLY_REPORT_SUBJECT" --invert-grep "$range")"; then
+            weekly_log 'Error: no se pudo leer el historial de commits.\n' >&2
+            return 1
+        fi
+        if ! lines="$(weekly_git log --numstat --format= \
+            --grep="$WEEKLY_REPORT_SUBJECT" --invert-grep "$range" \
+            | awk '$1 ~ /^[0-9]+$/ { added += $1; deleted += $2 }
+                   END { printf "%d %d", added, deleted }')"; then
+            weekly_log 'Error: no se pudieron contar las líneas modificadas.\n' >&2
+            return 1
+        fi
+    else
+        if ! commits="$(weekly_git rev-list --count --since="$WEEKLY_SINCE" \
+            --grep="$WEEKLY_REPORT_SUBJECT" --invert-grep HEAD)"; then
+            weekly_log 'Error: no se pudo leer el historial de commits.\n' >&2
+            return 1
+        fi
+        if ! lines="$(weekly_git log --since="$WEEKLY_SINCE" --numstat --format= \
+            --grep="$WEEKLY_REPORT_SUBJECT" --invert-grep \
+            | awk '$1 ~ /^[0-9]+$/ { added += $1; deleted += $2 }
+                   END { printf "%d %d", added, deleted }')"; then
+            weekly_log 'Error: no se pudieron contar las líneas modificadas.\n' >&2
+            return 1
+        fi
     fi
 
     printf '%s %s\n' "$commits" "$lines"
@@ -173,11 +200,11 @@ weekly_print_report() {
     local deleted="$3"
 
     if (( commits == 0 )); then
-        printf 'ALERTA: no se realizaron commits en la última semana.\n'
+        weekly_log 'ALERTA: no se realizaron commits en la última semana.\n'
         return 0
     fi
 
-    printf 'Líneas modificadas en la última semana: %d (+%d / -%d) en %d commit(s).\n' \
+    weekly_log 'Líneas modificadas en la última semana: %d (+%d / -%d) en %d commit(s).\n' \
         "$((added + deleted))" "$added" "$deleted" "$commits"
 }
 
@@ -231,16 +258,16 @@ weekly_commit_log() {
     message="docs: weekly report ($(date +%F))"
 
     if ! weekly_git add -- "$WEEKLY_README"; then
-        printf 'Error: no se pudo preparar el README.md.\n' >&2
+        weekly_log 'Error: no se pudo preparar el README.md.\n' >&2
         return 1
     fi
 
     if ! weekly_git commit --quiet -m "$message" -- "$WEEKLY_README"; then
-        printf 'Error: no se pudo confirmar el registro semanal.\n' >&2
+        weekly_log 'Error: no se pudo confirmar el registro semanal.\n' >&2
         return 1
     fi
 
-    printf 'Registro semanal confirmado: %s\n' "$message"
+    weekly_log 'Registro semanal confirmado: %s\n' "$message"
     return 0
 }
 
@@ -251,12 +278,12 @@ weekly_push_branch() {
 
     if ! GIT_TERMINAL_PROMPT=0 git -C "$WEEKLY_DIR" push --quiet \
         --set-upstream "$WEEKLY_REMOTE" "$branch"; then
-        printf 'Error: no se pudo subir la rama "%s" a "%s".\n' \
+        weekly_log 'Error: no se pudo subir la rama "%s" a "%s".\n' \
             "$branch" "$WEEKLY_REMOTE" >&2
         return 1
     fi
 
-    printf 'Rama "%s" subida a "%s".\n' "$branch" "$WEEKLY_REMOTE"
+    weekly_log 'Rama "%s" subida a "%s".\n' "$branch" "$WEEKLY_REMOTE"
     return 0
 }
 
@@ -275,7 +302,7 @@ weekly_main() {
 
     if ! weekly_append_log "$(weekly_current_branch)" \
         "$commits" "$added" "$deleted"; then
-        printf 'Error: no se pudo escribir el registro en el README.md.\n' >&2
+        weekly_log 'Error: no se pudo escribir el registro en el README.md.\n' >&2
         return 1
     fi
 
