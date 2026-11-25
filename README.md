@@ -89,3 +89,4 @@ El log queda en `C:\Users\<usuario>\weekly_push.log`.
 | Fecha | Rama | Commits | Líneas modificadas | Estado |
 |---|---|---|---|---|
 | 2026-11-23 22:00 | feature/fix-weekly-ignored-paths | 37 | 1691 (+1634 / -57) | OK |
+| 2026-11-24 21:34 | feature/readme-windows-scheduler | 4 | 119 (+82 / -37) | OK |
